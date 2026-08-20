@@ -1,0 +1,56 @@
+{
+  "actorSpecification": 1,
+  "name": "nestaway-scraper",
+  "title": "Nestaway.com Property Scraper",
+  "description": "Scrapes rental property listings from Nestaway.com with prices, locations, and amenities.",
+  "version": "0.1",
+  "buildTag": "latest",
+  "dockerfile": "./Dockerfile",
+  "output": {
+    "actorOutputSchemaVersion": 1,
+    "properties": {
+      "title": {
+        "type": "string",
+        "title": "Property Title",
+        "description": "Full property listing title",
+        "template": "{{{title}}}"
+      },
+      "price": {
+        "type": "string",
+        "title": "Monthly Rent",
+        "description": "Monthly rent price in INR",
+        "template": "{{{price}}}"
+      },
+      "location": {
+        "type": "string",
+        "title": "Location",
+        "description": "Property location/area",
+        "template": "{{{location}}}"
+      },
+      "propertyType": {
+        "type": "string",
+        "title": "Property Type",
+        "description": "Type of property (1BHK, 2BHK, etc.)",
+        "template": "{{{propertyType}}}"
+      },
+      "furnishing": {
+        "type": "string",
+        "title": "Furnishing",
+        "description": "Furnishing status (furnished/semi-furnished/unfurnished)",
+        "template": "{{{furnishing}}}"
+      },
+      "url": {
+        "type": "string",
+        "title": "Property URL",
+        "description": "Direct link to property page",
+        "template": "{{{url}}}"
+      },
+      "scrapedAt": {
+        "type": "string",
+        "title": "Scraped At",
+        "description": "ISO timestamp when property was scraped",
+        "template": "{{{scrapedAt}}}"
+      }
+    }
+  }
+}
