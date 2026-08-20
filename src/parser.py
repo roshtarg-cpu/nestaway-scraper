@@ -25,22 +25,27 @@ class PropertyParser:
         """
         properties = []
         
-        # Find property cards
+        # Find property cards - Nestaway uses .srp_card_container
         cards = soup.select('.srp_card_container')
         
         if not cards:
-            # Try alternative selectors
-            alternative_selectors = [
-                'div[class*="property"]',
-                'div[class*="listing"]',
-                'article',
-                'div[class*="card"]'
-            ]
-            
-            for selector in alternative_selectors:
-                cards = soup.select(selector)
-                if cards:
-                    break
+            # Fallback: find cards by looking for property links
+            # and going up to find the container
+            links = soup.find_all('a', href=re.compile(r'/houses/'))
+            seen_urls = set()
+            for link in links:
+                href = link.get('href')
+                if href and href not in seen_urls:
+                    seen_urls.add(href)
+                    # Try to find the card container
+                    card = link
+                    for _ in range(10):  # Go up max 10 levels
+                        card = card.find_parent('div')
+                        if card and card.get('class'):
+                            classes = ' '.join(card.get('class', []))
+                            if 'shadow' in classes or 'rounded' in classes:
+                                cards.append(card)
+                                break
         
         for card in cards:
             prop = self._parse_property_card(card, page_url)
@@ -88,21 +93,20 @@ class PropertyParser:
         Returns:
             Title string or None
         """
-        # Try multiple selectors for title
+        # Nestaway uses <p> with classes: line-clamp-2, font-semibold
         selectors = [
+            'p.line-clamp-2.font-semibold',
+            'p[class*="line-clamp-2"][class*="font-semibold"]',
+            'a[href*="/houses/"] p',
             'h2',
-            'h3',
-            '.title',
-            '[class*="title"]',
-            '[class*="heading"]',
-            'a[class*="title"]'
+            'h3'
         ]
         
         for selector in selectors:
             element = card.select_one(selector)
             if element:
                 title = element.get_text(strip=True)
-                if title:
+                if title and len(title) > 5:  # Ensure it's not just whitespace
                     return title
         
         return None
@@ -116,32 +120,39 @@ class PropertyParser:
         Returns:
             Price string or None
         """
-        # Look for price patterns
+        # Nestaway uses <p> with class "rupee" for rent prices
+        # Pattern: <p class="... rupee ...">35,000</p>
+        #          <p class="... text-xs ...">Rent /month</p> or just "Rent"
+        
+        # Look for elements with "rupee" class followed by "Rent" label
+        # BS4 class attribute is a list, so we can check membership directly
+        rupee_elements = card.find_all('p', class_='rupee')
+        
+        # If that doesn't work, try alternative approach
+        if not rupee_elements:
+            all_p = card.find_all('p')
+            rupee_elements = [p for p in all_p if p.get('class') and 'rupee' in p.get('class', [])]
+        
+        for elem in rupee_elements:
+            # Check the next sibling for "Rent" label
+            next_elem = elem.find_next_sibling('p')
+            if next_elem:
+                label_text = next_elem.get_text(strip=True).lower()
+                if 'rent' in label_text and 'deposit' not in label_text and 'security' not in label_text:
+                    price_text = elem.get_text(strip=True)
+                    if price_text:
+                        # Add ₹ symbol if not present
+                        if not price_text.startswith('₹'):
+                            return f"₹{price_text}"
+                        return price_text
+        
+        # Fallback: try generic price patterns
         price_patterns = [
             r'₹[\d,]+',
             r'Rs\.?\s*[\d,]+',
             r'INR\s*[\d,]+'
         ]
         
-        # Try specific selectors first
-        selectors = [
-            '[class*="price"]',
-            '[class*="rent"]',
-            'span.price',
-            'div.price',
-            '.amount'
-        ]
-        
-        for selector in selectors:
-            element = card.select_one(selector)
-            if element:
-                text = element.get_text(strip=True)
-                for pattern in price_patterns:
-                    match = re.search(pattern, text)
-                    if match:
-                        return match.group(0)
-        
-        # Fallback: search entire card text
         card_text = card.get_text()
         for pattern in price_patterns:
             match = re.search(pattern, card_text)
@@ -159,26 +170,43 @@ class PropertyParser:
         Returns:
             Location string or None
         """
-        selectors = [
-            '[class*="location"]',
-            '[class*="locality"]',
-            '[class*="address"]',
-            '.location',
-            '.area',
-            'span[class*="location"]'
-        ]
+        # Nestaway shows location in:
+        # 1. Link to gated community: <a href="/bengaluru/gated-community/...">
+        #    <h3>Community Name | X Houses</h3></a>
+        # 2. Also in title: "2 BHK ... in Community, Area, City"
         
-        for selector in selectors:
-            element = card.select_one(selector)
-            if element:
-                location = element.get_text(strip=True)
+        # Try finding gated community link
+        gated_link = card.find('a', href=re.compile(r'/gated-community/'))
+        if gated_link:
+            h3 = gated_link.find('h3')
+            if h3:
+                location = h3.get_text(strip=True)
+                # Remove the "| X Houses" part
+                location = re.sub(r'\s*\|\s*\d+\s*Houses?', '', location)
+                if location:
+                    return location
+        
+        # Try extracting from title
+        # Pattern: "... in Community, Area, City"
+        title_elem = card.select_one('p.line-clamp-2.font-semibold, p[class*="line-clamp-2"][class*="font-semibold"]')
+        if title_elem:
+            title_text = title_elem.get_text(strip=True)
+            # Look for "in <location>" - handle case where text is concatenated
+            match = re.search(r'(?:in|In)([A-Z][^,]+(?:,\s*[^,]+)?)', title_text)
+            if match:
+                location = match.group(1).strip()
+                # Clean up: remove trailing comma and extra spaces
+                location = location.rstrip(',').strip()
+                # Remove city names at the end
+                location = re.sub(r',\s*[Bb]engaluru$', '', location)
+                location = re.sub(r',\s*[Bb]angalore$', '', location)
                 if location:
                     return location
         
         return None
     
     def _extract_property_type(self, card: Tag) -> Optional[str]:
-        """Extract property type (1BHK, 2BHK, etc.).
+        """Extract property type (1BHK, 2BHK, STUDIO, etc.).
         
         Args:
             card: Property card element
@@ -186,30 +214,33 @@ class PropertyParser:
         Returns:
             Property type string or None
         """
-        # Look for BHK patterns
-        bhk_pattern = r'\d+\s*BHK'
+        # Property type appears in title
+        # Patterns: "2 BHK", "STUDIO", "1 BHK", etc.
+        # Note: Text might be concatenated without spaces
         
-        # Try specific selectors
-        selectors = [
-            '[class*="type"]',
-            '[class*="bhk"]',
-            '.property-type',
-            'span[class*="config"]'
-        ]
-        
-        for selector in selectors:
-            element = card.select_one(selector)
-            if element:
-                text = element.get_text(strip=True)
-                match = re.search(bhk_pattern, text, re.IGNORECASE)
-                if match:
-                    return match.group(0)
+        # First check title text
+        title_elem = card.select_one('p.line-clamp-2.font-semibold, p[class*="line-clamp-2"][class*="font-semibold"]')
+        if title_elem:
+            title_text = title_elem.get_text(strip=True)
+            
+            # Check for STUDIO first (case-insensitive, may be concatenated)
+            if re.search(r'STUDIO', title_text, re.IGNORECASE):
+                return 'STUDIO'
+            
+            # Check for BHK pattern (with or without space)
+            bhk_match = re.search(r'(\d+)\s*BHK', title_text, re.IGNORECASE)
+            if bhk_match:
+                return f"{bhk_match.group(1)} BHK"
         
         # Fallback: search entire card
         card_text = card.get_text()
-        match = re.search(bhk_pattern, card_text, re.IGNORECASE)
-        if match:
-            return match.group(0)
+        
+        if re.search(r'STUDIO', card_text, re.IGNORECASE):
+            return 'STUDIO'
+        
+        bhk_match = re.search(r'(\d+)\s*BHK', card_text, re.IGNORECASE)
+        if bhk_match:
+            return f"{bhk_match.group(1)} BHK"
         
         return None
     
@@ -229,26 +260,19 @@ class PropertyParser:
             'furnished'
         ]
         
-        card_text = card.get_text().lower()
+        # Check title first (most accurate)
+        title_elem = card.select_one('p.line-clamp-2.font-semibold, p[class*="line-clamp-2"][class*="font-semibold"]')
+        if title_elem:
+            title_text = title_elem.get_text().lower()
+            for keyword in furnishing_keywords:
+                if keyword in title_text:
+                    return keyword.title()
         
+        # Fallback: search entire card
+        card_text = card.get_text().lower()
         for keyword in furnishing_keywords:
             if keyword in card_text:
                 return keyword.title()
-        
-        # Try specific selectors
-        selectors = [
-            '[class*="furnish"]',
-            '[class*="amenity"]',
-            '.furnishing'
-        ]
-        
-        for selector in selectors:
-            element = card.select_one(selector)
-            if element:
-                text = element.get_text(strip=True).lower()
-                for keyword in furnishing_keywords:
-                    if keyword in text:
-                        return keyword.title()
         
         return None
     
@@ -262,12 +286,19 @@ class PropertyParser:
         Returns:
             Property URL or None
         """
-        # Look for links in the card
-        link = card.find('a', href=True)
+        # Look for links to /houses/ pages
+        link = card.find('a', href=re.compile(r'/houses/'))
         
         if link and link.get('href'):
             href = link['href']
             # Resolve relative URLs
+            full_url = urljoin(base_url, href)
+            return full_url
+        
+        # Fallback: any link in the card
+        link = card.find('a', href=True)
+        if link and link.get('href'):
+            href = link['href']
             full_url = urljoin(base_url, href)
             return full_url
         
