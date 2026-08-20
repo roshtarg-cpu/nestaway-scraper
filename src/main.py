@@ -6,6 +6,7 @@ from urllib.parse import urljoin, urlparse
 
 import httpx
 from apify import Actor
+import os
 from bs4 import BeautifulSoup
 
 from .parser import PropertyParser
@@ -95,8 +96,13 @@ async def main() -> None:
         # Setup proxy
         proxy_url = None
         if proxy_config.get('useApifyProxy'):
-            proxy_url = Actor.create_proxy_url()
-            Actor.log.info("Using Apify proxy")
+            # Use Apify proxy with RESIDENTIAL group
+            proxy_password = os.getenv('APIFY_PROXY_PASSWORD')
+            if proxy_password:
+                proxy_url = f"http://groups-RESIDENTIAL:{proxy_password}@proxy.apify.com:8000"
+                Actor.log.info("Using Apify proxy (RESIDENTIAL)")
+            else:
+                Actor.log.warning("APIFY_PROXY_PASSWORD not found")
         
         # Create HTTP client
         client_config = {
