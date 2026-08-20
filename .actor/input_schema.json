@@ -17,6 +17,7 @@
           "url": {
             "type": "string",
             "title": "URL",
+            "description": "Property listing page URL",
             "pattern": "https?://.+"
           }
         },
