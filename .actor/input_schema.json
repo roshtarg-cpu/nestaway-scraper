@@ -6,20 +6,21 @@
     "startUrls": {
       "title": "Start URLs",
       "type": "array",
-      "description": "List of URLs to start scraping from",
+      "description": "List of property listing pages to scrape",
       "editor": "requestListSources",
       "default": [
-        {
-          "url": "https://www.nestaway.com/bangalore/properties-in-bangalore"
-        }
+        {"url": "https://www.nestaway.com/bangalore/properties-in-bangalore"}
       ],
       "items": {
         "type": "object",
         "properties": {
           "url": {
-            "type": "string"
+            "type": "string",
+            "title": "URL",
+            "pattern": "https?://.+"
           }
-        }
+        },
+        "required": ["url"]
       }
     },
     "maxResults": {
@@ -34,9 +35,7 @@
       "type": "object",
       "description": "Proxy settings for the scraper",
       "editor": "proxy",
-      "default": {
-        "useApifyProxy": true
-      }
+      "default": {"useApifyProxy": true}
     }
   },
   "required": ["startUrls"]
