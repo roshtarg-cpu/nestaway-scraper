@@ -28,9 +28,22 @@ class PropertyParser:
         # Find property cards - Nestaway uses .srp_card_container
         cards = soup.select('.srp_card_container')
         
+        # Log for debugging
+        from apify import Actor
+        Actor.log.info(f'Found {len(cards)} cards with .srp_card_container')
+        
         if not cards:
-            # Fallback: find cards by looking for property links
+            # Fallback 1: Try common class names
+            for selector in ['.property-card', '.card', '[class*="property"]', '[class*="listing"]']:
+                cards = soup.select(selector)
+                if cards:
+                    Actor.log.info(f'Found {len(cards)} cards with {selector}')
+                    break
+        
+        if not cards:
+            # Fallback 2: find cards by looking for property links
             # and going up to find the container
+            Actor.log.info('Trying link-based fallback')
             links = soup.find_all('a', href=re.compile(r'/houses/'))
             seen_urls = set()
             for link in links:
