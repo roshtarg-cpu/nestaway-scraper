@@ -52,5 +52,27 @@
         "template": "{{{scrapedAt}}}"
       }
     }
+  },
+  "storages": {
+    "dataset": {
+      "actorSpecification": 1,
+      "fields": {},
+      "views": {
+        "overview": {
+          "title": "Results",
+          "transformation": {
+            "fields": [
+              "title",
+              "price",
+              "location",
+              "propertyType",
+              "furnishing",
+              "url",
+              "scrapedAt"
+            ]
+          }
+        }
+      }
+    }
   }
 }
